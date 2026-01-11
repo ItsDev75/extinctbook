@@ -1,0 +1,181 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum BusinessUserRole {
+  owner
+  accountant
+  staff
+}
+
+enum PartyType {
+  customer
+  supplier
+}
+
+enum EntryType {
+  debit
+  credit
+}
+
+model User {
+  id            String    @id @default(uuid()) @db.Uuid
+  full_name     String?   @db.VarChar(255)
+  phone         String?   @unique @db.VarChar(20)
+  email         String?   @unique @db.VarChar(255)
+  password_hash String?
+  is_active     Boolean   @default(true)
+  created_at    DateTime  @default(now()) @db.Timestamptz
+  updated_at    DateTime  @default(now()) @updatedAt @db.Timestamptz
+  deleted_at    DateTime? @db.Timestamptz
+
+  owned_businesses  Business[]     @relation("BusinessOwner")
+  business_users    BusinessUser[]
+  created_audits    AuditLog[]
+  created_entries   LedgerEntry[]
+
+  @@map("users")
+}
+
+model Business {
+  id         String    @id @default(uuid()) @db.Uuid
+  name       String    @db.VarChar(255)
+  owner_id   String    @db.Uuid
+  currency   String?   @default("INR") @db.VarChar(10)
+  timezone   String?   @default("Asia/Kolkata") @db.VarChar(50)
+  created_at DateTime  @default(now()) @db.Timestamptz
+  updated_at DateTime  @default(now()) @updatedAt @db.Timestamptz
+  deleted_at DateTime? @db.Timestamptz
+
+  owner          User           @relation("BusinessOwner", fields: [owner_id], references: [id])
+  business_users BusinessUser[]
+  parties        Party[]
+  ledger_entries LedgerEntry[]
+  audit_logs     AuditLog[]
+  sync_logs      SyncLog[]
+
+  @@map("businesses")
+}
+
+model BusinessUser {
+  id          String           @id @default(uuid()) @db.Uuid
+  business_id String           @db.Uuid
+  user_id     String           @db.Uuid
+  role        BusinessUserRole
+  created_at  DateTime         @default(now()) @db.Timestamptz
+  deleted_at  DateTime?        @db.Timestamptz
+
+  business Business @relation(fields: [business_id], references: [id])
+  user     User     @relation(fields: [user_id], references: [id])
+
+  @@unique([business_id, user_id])
+  @@map("business_users")
+}
+
+model Party {
+  id                   String    @id @default(uuid()) @db.Uuid
+  business_id          String    @db.Uuid
+  name                 String    @db.VarChar(255)
+  phone                String?   @db.VarChar(20)
+  type                 PartyType
+  opening_balance      Decimal   @default(0) @db.Decimal(14, 2)
+  opening_balance_type String?   @db.VarChar(10)
+  notes                String?
+  created_at           DateTime  @default(now()) @db.Timestamptz
+  updated_at           DateTime  @default(now()) @updatedAt @db.Timestamptz
+  deleted_at           DateTime? @db.Timestamptz
+
+  business       Business      @relation(fields: [business_id], references: [id])
+  ledger_entries LedgerEntry[]
+
+  @@unique([business_id, phone])
+  @@index([business_id])
+  @@map("parties")
+}
+
+model LedgerEntry {
+  id             String    @id @default(uuid()) @db.Uuid
+  business_id    String    @db.Uuid
+  party_id       String    @db.Uuid
+  entry_type     EntryType
+  amount         Decimal   @db.Decimal(14, 2)
+  entry_date     DateTime  @db.Date
+  note           String?
+  attachment_url String?
+  created_by     String?   @db.Uuid
+  created_at     DateTime  @default(now()) @db.Timestamptz
+  updated_at     DateTime  @default(now()) @updatedAt @db.Timestamptz
+  deleted_at     DateTime? @db.Timestamptz
+
+  business Business @relation(fields: [business_id], references: [id])
+  party    Party    @relation(fields: [party_id], references: [id])
+  creator  User?    @relation(fields: [created_by], references: [id])
+
+  @@index([business_id, party_id])
+  @@index([entry_date])
+  @@map("ledger_entries")
+}
+
+model AuditLog {
+  id           String    @id @default(uuid()) @db.Uuid
+  business_id  String    @db.Uuid
+  entity_type  String    @db.VarChar(50)
+  entity_id    String    @db.Uuid
+  action       String    @db.VarChar(20)
+  old_data     Json?
+  new_data     Json?
+  performed_by String?   @db.Uuid
+  performed_at DateTime  @default(now()) @db.Timestamptz
+
+  business Business @relation(fields: [business_id], references: [id])
+  actor    User?    @relation(fields: [performed_by], references: [id])
+
+  @@index([business_id])
+  @@index([entity_type, entity_id])
+  @@map("audit_logs")
+}
+
+model SyncLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  business_id    String   @db.Uuid
+  user_id        String   @db.Uuid
+  last_pulled_at DateTime @db.Timestamptz
+  created_at     DateTime @default(now()) @db.Timestamptz
+
+  business Business @relation(fields: [business_id], references: [id])
+
+  @@index([business_id, user_id])
+  @@map("sync_logs")
+}
+
+model Otp {
+  id         String   @id @default(uuid()) @db.Uuid
+  phone      String   @db.VarChar(20)
+  otp_hash   String
+  expires_at DateTime @db.Timestamptz
+  created_at DateTime @default(now()) @db.Timestamptz
+  attempts   Int      @default(0)
+
+  @@index([phone])
+  @@map("otps")
+}
+
+model ErrorLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  status_code  Int?
+  path         String?
+  method       String?
+  message      String
+  stack        String?
+  request_body Json?
+  user_id      String?  @db.Uuid
+  business_id  String?  @db.Uuid
+  created_at   DateTime @default(now()) @db.Timestamptz
+
+  @@map("error_logs")
+}
